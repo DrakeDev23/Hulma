@@ -12,6 +12,25 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 def validate_auth_config() -> None:
     env = (settings.app_env or '').strip().lower()
+
+    # Warn on suspicious CLERK_AUDIENCE values regardless of environment.
+    # The audience must exactly match what your Clerk JWT template sets in `aud`.
+    # Default Clerk session tokens do NOT include `aud` — leave CLERK_AUDIENCE
+    # empty unless you use a custom JWT template that emits one.
+    # To verify: Clerk Dashboard → JWT Templates → inspect the token payload,
+    # or decode a live token at jwt.io and check the `aud` claim.
+    configured_audience = (settings.clerk_audience or '').strip()
+    if configured_audience:
+        if '=' in configured_audience and not configured_audience.startswith('http'):
+            logger.warning(
+                "CLERK_AUDIENCE='%s' contains '=' which is unusual. "
+                "Verify this exactly matches the `aud` claim in your Clerk JWT template "
+                "(Clerk Dashboard → JWT Templates). A mismatch causes HTTP 401 on every "
+                "authenticated request. Leave CLERK_AUDIENCE empty when not using a custom "
+                "JWT template.",
+                configured_audience,
+            )
+
     if env in {'production', 'prod'}:
         missing = []
         if not settings.clerk_issuer or not settings.clerk_issuer.strip():
@@ -144,7 +163,13 @@ def verify_clerk_jwt(token: str) -> dict:
         logger.warning("Clerk JWT validation failed: invalid issuer. Token iss='%s', expected='%s'", token_iss, settings.clerk_issuer.strip())
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Invalid or expired token', headers={'WWW-Authenticate': 'Bearer'})
     except jwt.InvalidAudienceError:
-        logger.warning("Clerk JWT validation failed: invalid audience (aud). Expected='%s'", settings.clerk_audience.strip())
+        logger.warning(
+            "Clerk JWT validation failed: invalid audience (aud). Expected CLERK_AUDIENCE='%s'. "
+            "If this is unexpected, verify your Clerk JWT template emits `aud` matching this value "
+            "(Clerk Dashboard → JWT Templates). Default Clerk tokens do not include `aud` — "
+            "clear CLERK_AUDIENCE in .env if you do not use a custom template.",
+            settings.clerk_audience.strip(),
+        )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Invalid or expired token', headers={'WWW-Authenticate': 'Bearer'})
     except PyJWTError as exc:
         logger.warning('Clerk JWT validation failed: PyJWT decode error: %s', exc)

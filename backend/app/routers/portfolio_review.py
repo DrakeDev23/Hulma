@@ -352,8 +352,24 @@ async def review_portfolio(payload: PortfolioCreate, portfolio_id: Optional[int]
                 logger.warning('AI review API returned status 429 (rate-limited); reverting consumption and returning busy error')
                 revert_ai_review_consumption(db, user.id, consumed_at=limits_info.get('consumed_at'))
                 raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail={'error': 'ai_service_busy', 'message': 'The AI service is busy right now. Please try again in a few minutes.', 'remaining': min(MAX_REVIEWS, (limits_info.get('remaining') or 0) + 1), 'user_has_reviews_left': True})
+            elif response.status_code in {400, 401, 403, 404, 422}:
+                # These indicate misconfiguration (bad API key, unknown model name, etc.)
+                # and are unlikely to resolve on retry — log at ERROR level so they're visible.
+                # Truncate safely; never log the full response which may expose key hints.
+                safe_detail = response.text[:120] if response.text else '(empty)'
+                logger.error(
+                    'AI review API returned status %s indicating misconfiguration '
+                    '(duration_ms=%d); using heuristic fallback. '
+                    'Check AI_MODEL (%s) and API key validity. Response: %s',
+                    response.status_code, duration_ms, model_name, safe_detail,
+                )
             else:
-                logger.warning('AI review API returned status %s: %s (duration_ms=%d); keeping consumption and using heuristic fallback', response.status_code, response.text[:200], duration_ms)
+                logger.warning(
+                    'AI review API returned status %s (duration_ms=%d); '
+                    'transient error, using heuristic fallback. Response: %s',
+                    response.status_code, duration_ms,
+                    response.text[:120] if response.text else '(empty)',
+                )
     result.remaining = limits_info.get('remaining')
     result.remaining_uses = limits_info.get('remaining_uses') if limits_info.get('remaining_uses') is not None else limits_info.get('remaining')
     result.max_per_window = limits_info.get('max_per_window', MAX_REVIEWS)

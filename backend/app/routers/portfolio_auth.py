@@ -42,7 +42,7 @@ def get_or_create_user(db: Session, clerk_claims: dict) -> User:
         new_username = clerk_claims.get('username') or clerk_claims.get('preferred_username')
         if new_username and (not new_username.startswith('user_')):
             clean_username = new_username.strip()
-            if user.username.startswith('user_') or not user.username:
+            if not user.username or user.username.startswith('user_'):
                 other = db.query(User).filter(User.username == clean_username, User.id != user.id).first()
                 if not other:
                     user.username = clean_username

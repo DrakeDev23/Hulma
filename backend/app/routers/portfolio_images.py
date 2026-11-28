@@ -146,6 +146,11 @@ def _normalize_object_path(value: str) -> str | None:
     return value or None
 
 def _get_service_headers() -> dict[str, str]:
+    # Supabase supports both legacy JWT keys (eyJ...) and new-format keys
+    # (sb_secret_... for backends, sb_publishable_... for frontends).
+    # The new format replaced service_role; the Storage REST API accepts both
+    # on Authorization: Bearer and apikey headers for migration compatibility.
+    # Only expose the secret key to the backend — never log or return it to clients.
     service_key = settings.supabase_service_role_key or settings.supabase_key
     if not service_key:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail='SUPABASE_SERVICE_ROLE_KEY is not configured on the backend.')
